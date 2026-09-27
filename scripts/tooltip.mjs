@@ -9,6 +9,7 @@ import { sightConnections } from "./data.mjs";
 import { centroid } from "./marker.mjs";
 import { hoverArea } from "./labels.mjs";
 import { drawLift } from "./active-room.mjs";
+import { seesEverything } from "./viewpoint.mjs";
 
 let _installed = false;
 let _throttle = 0;
@@ -131,7 +132,7 @@ function onPointerMove(event) {
   //    token selected and nothing to click. Blackout's whole purpose leaked through the hover.
   // ⚠ Folded into the existing bail so the highlight and the readout die together: everything
   //   below is downstream of a hovered room, and a separate early return would strand the last one.
-  if (!hovered || hoverHidden(data.areas[hovered], game.user?.isGM)) {
+  if (!hovered || hoverHidden(data.areas[hovered], seesEverything())) {
     if (_lastHover) resetHover();
     return;
   }

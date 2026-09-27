@@ -162,9 +162,19 @@ test("addEffect ignores a missing area and an id-less effect", () => {
   assert.equal(addEffect(d, "B", null), d);
 });
 
+// ⚠ THE MECHANISM IS TESTED AGAINST ITS OWN FIXTURE, never against whatever Atlas happens to
+//   ship. These used to read CONFIG.areaEffects, so emptying the stock table (the room card no
+//   longer wants Web/Fire/Smoke on every room) broke four tests that were not about that at all.
+//   A host supplies the definitions; this is the shape one has to be.
+const FX = {
+  web:   { label: "Web",   icon: "fa-spider", tint: "#d8dee6", los: { losIn: false, losOut: false } },
+  fire:  { label: "Fire",  icon: "fa-fire",   tint: "#ff6b2e" },
+  smoke: { label: "Smoke", icon: "fa-smog",   tint: "#8a8f98" },
+};
+
 test("removeEffect: one by id, or ALL with no id (arrays are setFlag-merge-safe); never touches LOS", () => {
   let d = fixture();
-  d = layEffect(d, "B", "web", CONFIG.areaEffects);     // web laid + its LOS writes
+  d = layEffect(d, "B", "web", FX);                     // web laid + its LOS writes
   d = addEffect(d, "B", { id: "fire", count: 2 });
   d = removeEffect(d, "B", "web");
   assert.deepEqual(d.areas.B.effects, [{ id: "fire", count: 2 }]);   // only web left the stack
@@ -176,7 +186,7 @@ test("removeEffect: one by id, or ALL with no id (arrays are setFlag-merge-safe)
 
 test("layEffect: one pass — stacks the effect AND applies the def's LOS-writes (Web seals In/Out, Through untouched)", () => {
   let d = fixture();
-  d = layEffect(d, "B", "web", CONFIG.areaEffects);     // a bare id string works
+  d = layEffect(d, "B", "web", FX);                     // a bare id string works
   assert.deepEqual(d.areas.B.effects, [{ id: "web" }]);
   assert.equal(d.areas.B.losIn, false);
   assert.equal(d.areas.B.losOut, false);
@@ -185,17 +195,17 @@ test("layEffect: one pass — stacks the effect AND applies the def's LOS-writes
 
 test("layEffect: fire/smoke never touch LOS; effect state rides along; junk is a no-op", () => {
   let d = fixture();
-  d = layEffect(d, "C", { id: "fire", count: 4 }, CONFIG.areaEffects);
+  d = layEffect(d, "C", { id: "fire", count: 4 }, FX);
   assert.deepEqual(d.areas.C.effects, [{ id: "fire", count: 4 }]);
   assert.equal(d.areas.C.losIn, true);                  // untouched
   assert.equal(d.areas.C.losOut, true);
   const same = fixture();
-  assert.equal(layEffect(same, "B", "lava", CONFIG.areaEffects), same);   // unknown effect → unchanged
-  assert.equal(layEffect(same, "Z", "web", CONFIG.areaEffects), same);    // unknown area → unchanged
+  assert.equal(layEffect(same, "B", "lava", FX), same);   // unknown effect → unchanged
+  assert.equal(layEffect(same, "Z", "web", FX), same);    // unknown area → unchanged
 });
 
 test("stackTint: the most recently laid effect's tint wins; empty stack → null (stock colors)", () => {
-  const fx = CONFIG.areaEffects;
+  const fx = FX;
   assert.equal(stackTint([], fx), null);
   assert.equal(stackTint([{ id: "web" }], fx), fx.web.tint);
   assert.equal(stackTint([{ id: "web" }, { id: "fire", count: 2 }], fx), fx.fire.tint);   // fire laid last
@@ -203,13 +213,19 @@ test("stackTint: the most recently laid effect's tint wins; empty stack → null
   assert.equal(stackTint([{ id: "bogus" }], fx), null);   // unknown id → stock
 });
 
-test("CONFIG.areaEffects ships web/fire/smoke — only Web carries LOS writes (In/Out off, Through untouched)", () => {
-  const fx = CONFIG.areaEffects;
-  assert.deepEqual(Object.keys(fx).sort(), ["fire", "smoke", "web"]);
-  assert.deepEqual(fx.web.los, { losIn: false, losOut: false });   // Through deliberately absent
-  assert.equal(fx.fire.los, undefined);                // fire/smoke never touch LOS (GM toggles by hand)
-  assert.equal(fx.smoke.los, undefined);
-  for (const def of Object.values(fx)) { assert.ok(def.label); assert.ok(def.icon); assert.ok(def.tint); }
+test("⚠ Atlas ships NO effects: the seam is the product, the content is the host's", () => {
+  // It used to ship Web, Fire and Smoke, which put three buttons on every room card whether or
+  // not the table had any use for them, and took the space the room controls needed (user,
+  // 2026-09-24: "web fire smoke can go"). A host that wants them registers them.
+  assert.deepEqual(Object.keys(CONFIG.areaEffects), []);
+});
+
+test("a host's definitions still drive everything, which is what emptying the table must not break", () => {
+  assert.deepEqual(FX.web.los, { losIn: false, losOut: false });   // Through deliberately absent
+  assert.equal(FX.fire.los, undefined);                // fire/smoke never touch LOS (GM toggles by hand)
+  let d = layEffect(fixture(), "B", "web", FX);
+  assert.equal(d.areas.B.losIn, false, "a def with LOS writes still seals the room");
+  assert.equal(stackTint(d.areas.B.effects, FX), FX.web.tint);
 });
 
 test("transforms are immutable — the input is never mutated", () => {

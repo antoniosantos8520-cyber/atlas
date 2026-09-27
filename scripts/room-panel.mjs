@@ -14,7 +14,7 @@
 // buttons a player could press and then failed silently would be worse than no panel.
 import { CONFIG } from "./config.mjs";
 import {
-  readAreaData, writeAreaData, setLOS, layEffect, removeEffect, sortLabels, setBlackout, isBlackedOut,
+  readAreaData, writeAreaData, setLOS, layEffect, removeEffect, sortLabels, setBlackout, isBlackedOut, setIndoor,
 } from "./data.mjs";
 import { renameArea, removeMarker, reshapeRoom, drawConnections } from "./marker.mjs";
 import { setMoveMode, moveModeOn } from "./move-area.mjs";
@@ -25,6 +25,7 @@ import { movementRestricted, setMovementRestricted } from "./settings.mjs";
 import { startTrace, startBox, tracing, liveTool, cancelDrawing } from "./trace.mjs";
 import { retintFromData } from "./effects.mjs";
 import { roomCardHTML, mapRowHTML, cardTarget, committedEffects, esc } from "./room-card.mjs";
+import { openMapsDialog } from "./maps-dialog.mjs";
 import { areaAtPoint } from "./los.mjs";
 import { creatureAt } from "./hit.mjs";
 
@@ -79,7 +80,7 @@ function emptyHTML(scene) {
         ? "Click any room on the map to bring its controls here."
         : "Draw the first room with Square or Line, then click inside it to bring its controls here."}</p>
     </div>
-    ${mapRowHTML({ label: null, draw: false, tool: liveTool(), traffic: movementRestricted() })}
+    ${mapRowHTML({ label: null, draw: false, tool: liveTool(), traffic: movementRestricted(), maps: true })}
   </div>`;
 }
 
@@ -105,7 +106,9 @@ function paint(content) {
       draw: _live ? _live.target === ctx.label : _reshape === ctx.label,
       tool: liveTool(),
       traffic: movementRestricted(),
+      maps: true,
       move: moveModeOn(),
+      indoor: _brush,
       remove: true,
     })
     : emptyHTML(scene);
@@ -253,6 +256,18 @@ async function onPanelClick(ev) {
     const want = pairModeOn(hit.kind) ? null : hit.kind;
     if (want) setMoveMode(false);                       // two modes cannot both own the drag
     setPairMode(want);                                  // ⚠ NEVER seeded: the first click is yours
+    _app?.render();
+    return;
+  }
+
+  if (hit.kind === "maps") { openMapsDialog(canvas?.scene); return; }
+
+  if (hit.kind === "indoor") {
+    // ⚠ The press ARMS, it does not change this room. Every room is set the same way, by
+    //   clicking it on the map, so there is one gesture to learn rather than two. Pressing the
+    //   live one puts it down; pressing the other swaps which answer the map is giving.
+    _brush = _brush === hit.how ? null : hit.how;
+    if (_brush) { setMoveMode(false); setPairMode(null); }   // one mode owns the map at a time
     _app?.render();
     return;
   }
@@ -413,6 +428,15 @@ const PICK_SLOP_PX = 8;
 const DBL_MS = 250;      // MouseInteractionManager.DOUBLE_CLICK_TIME_MS
 const DBL_PX = 5;        // MouseInteractionManager.DOUBLE_CLICK_DISTANCE_PX
 
+// ⚠ THE BRUSHES ARE STICKY, like Connect and Doorway and for the same reason: marking up a
+//   building is six rooms, and coming back to the panel between each one is the tedious way
+//   (user, 2026-09-24: "make the buttons sticky so if i hit indoor i can click several rooms in
+//   a row").
+// ⚠⚠ TWO BRUSHES, ONE JOB EACH: "in" SETS indoor, "out" SETS outdoor, and neither toggles
+//    (user: "i do not want a single button i want it to do one thing"). A brush that only ever
+//    sets is idempotent, so a sweep across six rooms cannot undo the ones that were already
+//    right, and you never have to read a room before you can act on it.
+let _brush = null;                                   // null | "in" | "out"
 let _down = null;        // where the last left press landed, for the pan check
 let _last = null;        // { t, x, y } of the press before this one, for the double-click test
 
@@ -431,7 +455,35 @@ function onPickUp(e) {
   const areas = canvas?.scene?.flags?.[CONFIG.flagScope]?.areaData?.areas;
   if (!w || !areas) return;
   const label = areaAtPoint(w.x, w.y, areas);
-  if (label) retargetPanel(label);
+  if (!label) return;
+  // ⚠ THE PANEL STILL FOLLOWS (user, 2026-09-24: "yes have the panle follow the clicks"). I had
+  //   frozen it on the theory that a card chasing the cursor through six rooms is noise. It is
+  //   the opposite: the card is where the house-or-tree badge is, so following IS the feedback
+  //   that the click landed on the room you meant.
+  retargetPanel(label);
+  if (_brush) paintIndoor(label, _brush === "in");
+}
+
+/**
+ * ⚠ SETS, NEVER TOGGLES, so clicking the same room twice does nothing and a sweep is safe to
+ *   repeat. The early return also spares the scene a write, and every client a redraw, for a
+ *   click that was never going to change anything.
+ */
+async function paintIndoor(label, on) {
+  const scene = canvas?.scene;
+  if (!scene || !game.user?.isGM) return;
+  const data = readAreaData(scene);
+  if (!data.areas?.[label] || !!data.areas[label].indoor === on) return;
+  await writeAreaData(scene, setIndoor(data, label, on));
+  _app?.render();
+}
+
+/** Let go of the brush. Escape reaches it the same way it reaches every other live mode. */
+export function stopIndoorBrush() {
+  if (!_brush) return false;
+  _brush = null;
+  _app?.render();
+  return true;
 }
 
 function onOpenDown(e) {
@@ -479,8 +531,12 @@ function bindCanvas() {
   stage.removeEventListener?.("pointerdown", onPickDown);
   stage.removeEventListener?.("pointerup", onPickUp);
   stage.removeEventListener?.("pointerdown", onOpenDown, { capture: true });
+  stage.removeEventListener?.("pointerdown", onRightDown);
+  stage.removeEventListener?.("pointerup", onRightUp);
   stage.addEventListener?.("pointerdown", onPickDown);
   stage.addEventListener?.("pointerup", onPickUp);
+  stage.addEventListener?.("pointerdown", onRightDown);
+  stage.addEventListener?.("pointerup", onRightUp);
   // ⚠ CAPTURE, so this is asked before the token under the cursor is. PASSIVE all the same: the
   //   event is read and never consumed, so a creature's own double click still opens its sheet.
   stage.addEventListener?.("pointerdown", onOpenDown, { capture: true });
@@ -495,7 +551,37 @@ function bindCanvas() {
 // ⚠ STRICT point-in-polygon: a click in the gap between two rooms means no room, and the panel
 //   stays where it is rather than guessing at the nearest.
 // ⚠ Raw flag read, no clone: this runs on every click on the canvas.
+// ⚠ ESCAPE IS THE WAY OUT OF EVERY MODE in this module, so the brush joins the same key rather
+//   than needing you to find the button again.
+function onEscape(ev) {
+  if (ev.key !== "Escape") return;
+  stopIndoorBrush();
+}
+
+// ⚠ RIGHT-CLICK PUTS THE BRUSH DOWN, the same reflex Connect already answers (user,
+//   2026-09-24: "ad right click to end the paint mode"). A right DRAG is still a pan, so the
+//   press is only taken as a press when the cursor barely moved.
+const RCLICK_SLOP_PX = 8;
+let _rdown = null;
+
+function onRightDown(e) {
+  if ((e.button ?? 0) !== 2 || !_brush) { _rdown = null; return; }
+  _rdown = { x: e.global?.x ?? 0, y: e.global?.y ?? 0 };
+}
+
+function onRightUp(e) {
+  const from = _rdown;
+  _rdown = null;
+  if ((e.button ?? 0) !== 2 || !from || !_brush) return;
+  const dx = (e.global?.x ?? 0) - from.x;
+  const dy = (e.global?.y ?? 0) - from.y;
+  if ((dx * dx) + (dy * dy) > RCLICK_SLOP_PX * RCLICK_SLOP_PX) return;   // that was a pan
+  stopIndoorBrush();
+}
+
 function installCanvasGestures() {
+  window.removeEventListener("keydown", onEscape);
+  window.addEventListener("keydown", onEscape);
   Hooks.on("canvasReady", bindCanvas);
   if (canvas?.ready) bindCanvas();          // in case the canvas is already up when we install
 }

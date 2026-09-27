@@ -15,6 +15,7 @@
 //   table for as long as either room it touches is dark, and comes back with the room.
 import { CONFIG } from "./config.mjs";
 import { refreshLabels } from "./labels.mjs";
+import { seesEverything, onViewChange } from "./viewpoint.mjs";
 
 /** Is this room hidden from the table? Raw read: this runs on every drawing refresh. */
 function isDark(scene, label) {
@@ -43,6 +44,23 @@ export function hiddenFromTable(room, pair, dark) {
   return false;
 }
 
+/**
+ * Hide or show what is actually DRAWN.
+ *
+ * ⚠⚠ THE SHAPE, NOT THE PLACEABLE. A Drawing renders through `drawing.shape`, which is parented
+ *    to the PrimaryCanvasGroup; the placeable itself is the control handles and setting its alpha
+ *    changes nothing you can see. This file spent its whole life writing `drawing.alpha = 0` and
+ *    believing it, so on a player's screen a blacked-out room kept its outline, the lines still ran
+ *    to it and any door icon still rode them: exactly the three things the comment at the top of
+ *    this file promises to take away. Nobody caught it because a GM never sees the player's canvas,
+ *    which is the whole reason the viewpoint toggle exists. FOUND 2026-09-24, by looking.
+ * ⚠ The placeable alpha is still set, so the handles a GM drags follow the room.
+ */
+function paint(drawing, alpha) {
+  if (drawing.shape) drawing.shape.alpha = alpha;
+  drawing.alpha = alpha;
+}
+
 function applyTo(drawing) {
   const doc = drawing?.document;
   const flags = doc?.flags?.[CONFIG.flagScope];
@@ -51,11 +69,11 @@ function applyTo(drawing) {
   // ⚠ NOT OURS, NOT TOUCHED. A scene is full of drawings other people put there.
   if (!label && !pair) return;
   // The Keeper sees every room, hatched when it is hidden, and every line into it.
-  if (game.user?.isGM) { drawing.alpha = 1; return; }
+  if (seesEverything()) { paint(drawing, 1); return; }
   const scene = doc.parent;
   // ⚠ EITHER END darkens the line. A line is only meaningful when both rooms are on the map,
   //   and it would otherwise point straight at the hidden one from the visible side.
-  drawing.alpha = hiddenFromTable(label, pair, (l) => isDark(scene, l)) ? 0 : 1;
+  paint(drawing, hiddenFromTable(label, pair, (l) => isDark(scene, l)) ? 0 : 1);
 }
 
 /** Re-assert every room outline's visibility on this client. */
@@ -66,6 +84,10 @@ export function refreshBlackout() {
 }
 
 export function installBlackout() {
+  // Hidden rooms and the lines into them follow the viewpoint: previewing a player has to show
+  // their blackouts, or the preview reassures you about the one thing it cannot see.
+  onViewChange(() => refreshBlackout());
+
   // Foundry re-derives a placeable's alpha on every refresh, so ours is re-asserted after it,
   // the same ordering the label alpha relies on.
   Hooks.on("refreshDrawing", (d) => { try { applyTo(d); } catch (_) {} });

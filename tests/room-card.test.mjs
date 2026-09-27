@@ -15,7 +15,7 @@ const room = (over = {}) => ({ label: "B", name: "Cellar", area: { label: "B", n
 // A stand-in for the one bit of DOM `cardTarget` touches.
 const ATTR_TO_DATA = {
   "data-atlas-los": "atlasLos", "data-atlas-fx": "atlasFx", "data-atlas-apply": "atlasApply",
-  "data-atlas-draw": "atlasDraw",
+  "data-atlas-draw": "atlasDraw", "data-atlas-indoor": "atlasIndoor",
 };
 const el = (attrs) => ({
   closest(sel) {
@@ -77,18 +77,19 @@ test("the card draws all three sight toggles, showing on or off", () => {
   assert.match(html, /data-atlas-los="losIn"[^>]*>\s*<i class="fa-solid fa-eye"/);
 });
 
-test("one button per effect definition, plus the None chip", () => {
+test("⚠⚠ the card draws NO effect row, whatever definitions it is handed", () => {
+  // The user, 2026-09-24: "remove the effect row fully". The data and the API are untouched, and a
+  // host still lays and clears effects and still retints the outline; what went is the strip of
+  // buttons on every room card.
   const html = roomCardHTML(room(), { defs: DEFS });
-  assert.match(html, /data-atlas-fx="web"/);
-  assert.match(html, /data-atlas-fx="fire"/);
-  assert.match(html, /data-atlas-fx=""/, "the None chip carries an empty id");
-  assert.match(html, /atlas-mc-fx clear on/, "nothing laid, so None reads as the live state");
+  assert.doesNotMatch(html, /data-atlas-fx/);
+  assert.doesNotMatch(html, />Effect</);
 });
 
-test("a laid effect reads on, and None stops reading on", () => {
+test("a room CARRYING effects still draws an ordinary card", () => {
   const html = roomCardHTML(room({ effects: [{ id: "fire" }] }), { defs: DEFS });
-  assert.match(html, /class="atlas-mc-fx on" data-atlas-fx="fire"/);
-  assert.doesNotMatch(html, /atlas-mc-fx clear on/);
+  assert.doesNotMatch(html, /data-atlas-fx/, "the effect is recorded, not drawn here");
+  assert.match(html, /data-atlas-los="losIn"/);
 });
 
 test("staging shows the amber state and a live Apply; a clean card disables it", () => {
@@ -108,14 +109,13 @@ test("staging shows the amber state and a live Apply; a clean card disables it",
 test("a write-through surface draws no Apply, no hint and no amber, even with edits staged", () => {
   const st = emptyStage();
   st.los.losIn = false;
-  st.effects.web = true;
+  st.effects.web = true;                      // still staged in the DATA; the card just never draws it
   const html = roomCardHTML(room(), { staged: st, defs: DEFS, staging: false });
   assert.doesNotMatch(html, /data-atlas-apply/, "nothing to apply when every click is committed");
   assert.doesNotMatch(html, /atlas-mc-hint/);
   assert.doesNotMatch(html, /staged/);
   // the VALUES still show through, so the panel reflects what it just wrote
   assert.match(html, /data-atlas-los="losIn"[^>]*>\s*<i class="fa-solid fa-eye-slash"/);
-  assert.match(html, /class="atlas-mc-fx on" data-atlas-fx="web"/);
 });
 
 test("a room name is escaped, not injected", () => {
@@ -126,10 +126,13 @@ test("a room name is escaped, not injected", () => {
   assert.equal(esc(null), "", "a missing name is empty, never the word null");
 });
 
-test("no effect definitions at all still draws a usable card", () => {
+test("⚠ no effect definitions, no effect row at all", () => {
+  // Atlas ships none now, so the section appears only for a host that registered its own,
+  // rather than taking a strip of every card to say "None".
   const html = roomCardHTML(room(), { defs: {} });
-  assert.match(html, /data-atlas-fx=""/);
-  assert.match(html, /data-atlas-los="losIn"/);
+  assert.doesNotMatch(html, /data-atlas-fx/, "not even the None chip");
+  assert.doesNotMatch(html, />Effect</, "and no heading over an empty row");
+  assert.match(html, /data-atlas-los="losIn"/, "the rest of the card is untouched");
 });
 
 // ---------------------------------------------------------------------------
@@ -256,9 +259,10 @@ test("the card root carries BOTH its classes", () => {
 });
 
 test("every structural class the stylesheet targets is emitted", () => {
-  const html = roomCardHTML(room(), { defs: DEFS });
+  const html = roomCardHTML(room(), { defs: DEFS, indoor: null });
   for (const cls of ["atlas-mc-room", "atlas-mc-hint", "atlas-mc-los", "atlas-mc-tog",
-    "atlas-mc-t", "atlas-mc-s", "atlas-mc-sec", "atlas-mc-fxrow", "atlas-mc-fx",
+    "atlas-mc-t", "atlas-mc-s", "atlas-mc-sec", "atlas-mc-kindrow", "atlas-mc-kindhint",
+    "atlas-mc-kindbadge",
     "atlas-mc-foot", "atlas-mc-apply", "atlas-mc-note"]) {
     assert.ok(html.includes(cls), `the stylesheet styles .${cls} and nothing emits it any more`);
   }
@@ -297,12 +301,82 @@ test("stageClick survives a half-made stage and fills it in", () => {
   assert.equal(stageClick({}, null, { kind: "los", field: "losIn" }), null, "no stage, nothing to fold into");
 });
 
-test("defs missing entirely is not a crash, only an empty effect row", () => {
+test("defs missing entirely is not a crash, only no effect row", () => {
   for (const junk of [undefined, null]) {
     const html = roomCardHTML(room(), { defs: junk });
-    assert.match(html, /data-atlas-fx=""/, "the None chip is always there");
-    assert.doesNotMatch(html, /data-atlas-fx="web"/);
+    assert.doesNotMatch(html, /data-atlas-fx/);
+    assert.match(html, /data-atlas-los="losIn"/, "the card still draws");
   }
+});
+
+// ---------------------------------------------------------------------------
+// indoor: the sticky brush
+// ---------------------------------------------------------------------------
+
+test("⚠⚠ the kind row SAYS what an armed brush does, and says it differently when live", () => {
+  // The user, 2026-09-27: "atlas indoor outdoor toggles are a bit confusing to use. how can we
+  // make it more obvious that the toggle need to be toggled then the area left clicked." The
+  // brush is the one control on this card whose effect lands somewhere else, on the next click,
+  // on the map. Both buttons already carried a tooltip saying so, and a tooltip is no use to
+  // somebody who does not yet know there is anything to hover.
+  const idle = roomCardHTML(room(), { indoor: null });
+  assert.match(idle, /atlas-mc-kindhint/, "the instruction is on the card, not only in a tooltip");
+  assert.match(idle, /Press one, then left click areas/);
+  assert.doesNotMatch(idle, /atlas-mc-kindhint live/, "nothing is live until a brush is armed");
+
+  for (const how of ["in", "out"]) {
+    const live = roomCardHTML(room(), { indoor: how });
+    assert.match(live, /atlas-mc-kindhint live/, `${how}: the hint lights with the button`);
+    assert.match(live, /Left click areas to set/, `${how}: and it says what the click does`);
+    assert.doesNotMatch(live, /Press one, then left click areas/,
+      `${how}: showing both instructions at once is how a hint becomes wallpaper`);
+  }
+
+  // ⚠ A CARD THAT CANNOT SET THE KIND SHOWS NO HINT, for the same reason it shows no brushes:
+  //   `indoor: undefined` is the caller saying this surface does not do that.
+  assert.doesNotMatch(roomCardHTML(room(), {}), /atlas-mc-kindhint/);
+});
+
+test("⚠⚠ TWO buttons, one job each, and neither of them toggles", () => {
+  // The user, 2026-09-24: "i do not want a single button i want it to do one thing. indoor and a
+  // sepeaate outdoor button." A brush that only ever SETS is idempotent, so a sweep across six
+  // rooms cannot undo the ones that were already right.
+  const out = roomCardHTML(room(), { indoor: null });
+  assert.match(out, /data-atlas-indoor="in"/);
+  assert.match(out, /data-atlas-indoor="out"/);
+  assert.doesNotMatch(out, /armed/, "neither brush is live until one is pressed");
+});
+
+test("⚠ ALL ROOMS DEFAULT TO OUTDOORS, because the flag is simply absent", () => {
+  // Nothing is written at creation and nothing needs migrating: a room with no `indoor` key reads
+  // as outdoors, so every map that already exists behaves exactly as it did (user, 2026-09-24).
+  const out = roomCardHTML(room(), { indoor: null });
+  assert.match(out, /fa-tree atlas-mc-kindbadge"/, "the head badge is a tree");
+  assert.doesNotMatch(out, /fa-house atlas-mc-kindbadge/);
+});
+
+test("an indoor room wears the house, on the badge and on its own button", () => {
+  const inside = roomCardHTML(room({ indoor: true }), { indoor: null });
+  assert.match(inside, /fa-house atlas-mc-kindbadge in"/);
+  assert.match(inside, /class="atlas-mc-tog on"[\s\S]*?data-atlas-indoor="in"/);
+});
+
+test("⚠ armed is the BRUSH, lit is the ROOM: they are different facts", () => {
+  const live = roomCardHTML(room(), { indoor: "in" });
+  assert.match(live, /class="atlas-mc-tog armed"[\s\S]*?data-atlas-indoor="in"/,
+    "the indoor brush is live on a room that is still outdoors");
+  assert.match(live, />live</);
+  assert.doesNotMatch(live, /class="atlas-mc-tog on armed"/, "this room has not changed yet");
+});
+
+test("no indoor controls at all unless the surface asks for them", () => {
+  assert.doesNotMatch(roomCardHTML(room(), {}), /data-atlas-indoor/);
+  assert.doesNotMatch(roomCardHTML(room(), {}), /atlas-mc-kindbadge/);
+});
+
+test("cardTarget names WHICH brush was pressed", () => {
+  assert.deepEqual(cardTarget(el({ "data-atlas-indoor": "in" })), { kind: "indoor", how: "in" });
+  assert.deepEqual(cardTarget(el({ "data-atlas-indoor": "out" })), { kind: "indoor", how: "out" });
 });
 
 // ---------------------------------------------------------------------------

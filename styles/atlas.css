@@ -290,3 +290,137 @@
 .atlas-mc-apply:hover:not(:disabled) { background: rgba(76,175,80,.3); }
 .atlas-mc-apply:disabled { opacity: .35; cursor: default; }
 .atlas-mc-note { font-size: 10px; opacity: .6; text-align: left; }
+
+/* THE PLAYER-VIEW BANNER.
+   ⚠⚠ A SAFETY RAIL, NOT DECORATION. A GM who forgets the dial is turned runs the session blind in
+   exactly the way this module makes players blind: creatures they should see are simply absent,
+   and nothing about that reads as a fault. So it is loud on purpose, it sits above every Foundry
+   layer, it never fades on its own, and the whole strip is the way out. Making it subtle would
+   turn the feature into a trap. */
+#atlas-view-banner {
+  position: fixed; top: 0; left: 50%; transform: translateX(-50%);
+  z-index: 100000;
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 18px;
+  border: 1px solid #e0a63f; border-top: none; border-radius: 0 0 10px 10px;
+  background: rgba(58,36,8,.96);
+  color: #f2c96b; font-size: 13px; font-weight: 800; letter-spacing: .3px;
+  box-shadow: 0 3px 14px rgba(0,0,0,.55);
+  cursor: pointer; user-select: none;
+}
+#atlas-view-banner:hover { background: rgba(88,56,12,.98); }
+#atlas-view-banner i { color: #e0a63f; }
+#atlas-view-banner .atlas-view-exit { font-size: 10px; font-weight: 600; opacity: .68; }
+
+@media (prefers-reduced-motion: no-preference) {
+  #atlas-view-banner { animation: atlas-view-pulse 2.4s ease-in-out infinite; }
+  @keyframes atlas-view-pulse {
+    0%, 100% { box-shadow: 0 3px 14px rgba(0,0,0,.55); }
+    50%      { box-shadow: 0 3px 20px rgba(224,166,63,.5); }
+  }
+}
+
+/* THE ROOM ROW: is this room indoors?
+   ⚠ ONE QUARTER WIDE, ON PURPOSE. The row is sized like the In/Out/Through/Door row above it and
+   holds one control, so the three empty slots are visible and the next room-level control drops in
+   beside this one without the row being redesigned (user, 2026-09-24: "save the rest for other
+   controls"). It replaced the Web/Fire/Smoke strip, which took the same space to say nothing. */
+.atlas-mc-kindrow { display: flex; gap: 5px; }
+.atlas-mc-kindrow .atlas-mc-tog { flex: 0 0 calc(25% - 4px); }
+
+/* THE INSTRUCTION, in the half of the row the two brushes leave empty. A brush is the one control
+   on this card that does its work on the MAP, on the next click, so the card has to say so without
+   being hovered. Dashed while idle, because nothing is live; amber and solid once a brush is
+   armed, the same warning colour `.atlas-mc-tog.armed` uses, so the hint and the lit button read
+   as one state rather than two. */
+.atlas-mc-kindhint {
+  flex: 1; min-width: 0;
+  display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  padding: 7px 9px; border-radius: 8px;
+  border: 1px dashed rgba(255,255,255,.14);
+  color: #8d86a8; font-size: 10px; line-height: 1.25;
+}
+.atlas-mc-kindhint b {
+  font-size: 9px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; opacity: .85;
+}
+.atlas-mc-kindhint.live { border-style: solid; border-color: #e0a63f; color: #e0a63f; }
+
+/* ARMED is the BRUSH, not the room. `.on` says this room is indoors; `.armed` says the next click
+   on the MAP flips whichever room it lands in. Amber, the same warning colour Redraw and Doorway
+   use, because it changes what a click does rather than recording a fact. */
+.atlas-mc-tog.armed {
+  background: rgba(224,166,63,.18); border-color: #e0a63f; color: #e0a63f;
+}
+.atlas-mc-tog.armed i, .atlas-mc-tog.armed .atlas-mc-s { color: #e0a63f; }
+
+/* THE ROOM-KIND BADGE, beside the letter on the card head.
+   ⚠ It sits with the LETTER because indoor is a fact about the room in the same way its name is,
+   and while a brush is live you read it at a glance between clicks rather than studying the row
+   below. A tree is the default and stays quiet; a house is the one that changed something. */
+.atlas-mc-kindbadge {
+  font-size: 11px; opacity: .45; margin: 0 2px 0 1px; flex: 0 0 auto;
+}
+.atlas-mc-kindbadge.in { opacity: 1; color: #e0a63f; }
+
+/* THE MAPS DIALOG: the scene's pictures, and which one the roofs come off to show.
+   ⚠ Slot 1 is Foundry's own scene background and carries no controls, because it has a proper
+   editor already, with the dimensions and the grid beside it. A second place to set one field is
+   a second place for it to be wrong. */
+.atlas-maps { display: flex; flex-direction: column; gap: 6px; min-width: 380px; }
+
+.atlas-map-slot {
+  display: flex; align-items: center; gap: 9px; padding: 7px 9px;
+  border: 1px solid rgba(255,255,255,.12); border-radius: 8px;
+  background: rgba(255,255,255,.03);
+}
+.atlas-map-slot.live { border-color: #e0a63f; background: rgba(224,166,63,.1); }
+
+.atlas-map-n {
+  flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: rgba(255,255,255,.08); font-size: 11px; font-weight: 800; opacity: .8;
+}
+.atlas-map-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.atlas-map-meta b { font-size: 12px; }
+.atlas-map-src {
+  font-size: 10px; opacity: .6;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;   /* a path is long and the row is not */
+}
+.atlas-map-note { font-size: 10px; opacity: .45; flex: 0 0 auto; }
+
+.atlas-map-btn {
+  flex: 0 0 auto; width: 28px; height: 28px; padding: 0; border-radius: 6px; cursor: pointer;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); color: inherit;
+}
+.atlas-map-btn:hover { background: rgba(255,255,255,.14); }
+.atlas-map-btn.on { background: rgba(224,166,63,.18); border-color: #e0a63f; color: #e0a63f; }
+.atlas-map-btn.kill:hover { background: rgba(196,49,61,.22); border-color: #c4313d; color: #e79aa1; }
+
+.atlas-map-add {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 7px; border-radius: 8px; cursor: pointer; font-weight: 700; font-size: 12px;
+  background: rgba(76,175,80,.14); border: 1px solid #4caf50; color: #cdeccd;
+}
+.atlas-map-add:hover { background: rgba(76,175,80,.26); }
+
+.atlas-map-hint { font-size: 10px; opacity: .6; margin: 2px 0 0; }
+.atlas-map-warn { font-size: 10px; color: #e0a63f; margin: 2px 0 0; }
+
+/* THE PEEK READOUT. Same pill as the connect one, in the warning colour rather than the map colour,
+   because a peek is a live grant to a player and not an edit to the map.
+   ⚠ It is the only thing on screen saying a peek is running, so it never fades and it names WHO is
+   looking: the Keeper is going to be talking to the table while this is up. */
+#atlas-peek-readout {
+  position: absolute;
+  z-index: 1001;
+  transform: translate(14px, 14px);
+  display: flex; align-items: center; gap: 6px;
+  padding: 3px 9px; border-radius: 5px;
+  font-family: system-ui, "Signika", sans-serif;
+  font-size: 13px; font-weight: 800;
+  pointer-events: none;
+  background: #1e1608; border: 2px solid #e0a63f; color: #f2c96b;
+  box-shadow: 0 2px 8px rgba(0,0,0,.5);
+}
+#atlas-peek-readout i { font-size: 11px; color: #e0a63f; }
+#atlas-peek-readout .atlas-pk-t { white-space: nowrap; }

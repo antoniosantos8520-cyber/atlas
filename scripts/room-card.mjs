@@ -77,8 +77,8 @@ export function effectShown(area, staged, id) {
  * @param {?boolean} [opts.traffic]  null: no control. true: movement is held to the connections.
  * @returns {string}
  */
-export function mapRowHTML({ label = null, connect = null, draw = null, tool = null, traffic = null } = {}) {
-  if (connect === null && draw === null && traffic === null) return "";
+export function mapRowHTML({ label = null, connect = null, draw = null, tool = null, traffic = null, maps = null } = {}) {
+  if (connect === null && draw === null && traffic === null && maps === null) return "";
   const redrawing = draw === true;
   const joined = connect === true;
   // ⚠ ONLY THE TWO NAMES THE BUTTONS WEAR light anything; a tool this row draws no button for is
@@ -143,9 +143,18 @@ export function mapRowHTML({ label = null, connect = null, draw = null, tool = n
         <i class="fa-solid fa-traffic-light"></i><span>Traffic</span>
       </button>`;
 
+  // ⚠ A SCENE-LEVEL CONTROL ON A ROOM ROW, which is where it belongs: the Map section is
+  //   already about the scene rather than this room (New, Square, Traffic are all like that), and
+  //   the pictures are the first thing you set and the last thing you think about.
+  const lay = maps === null ? "" : `
+      <button type="button" class="atlas-mc-mb" data-atlas-maps
+        title="${esc("The scene's maps: the background everyone starts from, and the interior an indoor room shows when sight reaches it. Add one with the file picker.")}">
+        <i class="fa-solid fa-layer-group"></i><span>Maps</span>
+      </button>`;
+
   return `
     <div class="atlas-mc-sec">Map</div>
-    <div class="atlas-mc-maprow">${pair}${tools}${join}${light}
+    <div class="atlas-mc-maprow">${pair}${tools}${join}${light}${lay}
     </div>`;
 }
 
@@ -181,12 +190,15 @@ export function mapRowHTML({ label = null, connect = null, draw = null, tool = n
  * @param {?string}  [opts.tool]       the drawing tool live on the map right now, "square" or
  *                                     "line", or null. Lit while it runs, with the half of the
  *                                     pair its shape is for, and the note says what to do.
+ * @param {?string}  [opts.indoor]     undefined: no indoor controls. null: neither brush armed.
+ *                                     "in" or "out": that brush is LIVE and owns the next click
+ *                                     on the map. The buttons also read which one THIS room is.
  * @param {?boolean} [opts.traffic]    null: no traffic control. true: movement is held to the
  *                                     connection matrix (red). false: tokens move freely (green).
  *                                     A world rule, not a property of this room.
  * @returns {string}
  */
-export function roomCardHTML(ctx, { staged, defs = {}, staging = true, rename = false, blackout = null, doorway = null, move = null, remove = null, connect = null, draw = null, tool = null, traffic = null } = {}) {
+export function roomCardHTML(ctx, { staged, defs = {}, staging = true, rename = false, blackout = null, doorway = null, move = null, remove = null, connect = null, draw = null, tool = null, traffic = null, indoor, maps = null } = {}) {
   const stage = readStage(staged);
   if (!ctx) {
     return `<div class="atlas-marker-card">
@@ -206,27 +218,52 @@ export function roomCardHTML(ctx, { staged, defs = {}, staging = true, rename = 
       </button>`;
   };
 
-  // Effects STACK — each button shows its own desired state: staged delta if present, else committed.
-  const desired = (id) => effectShown(ctx.area, stage, id);
-  const fxBtn = (id, def) => {
-    const on = desired(id);
-    const isStaged = staging && (id in stage.effects);
-    return `<button type="button" class="atlas-mc-fx${on ? " on" : ""}${isStaged ? " staged" : ""}" data-atlas-fx="${id}"
-        title="${esc(def.label)}${def.los ? " — seals this room's LOS In/Out when applied" : ""}">
-        <i class="fa-solid ${def.icon}"></i><span>${esc(def.label)}</span>
+  // ⚠⚠ TWO BUTTONS, ONE JOB EACH (user, 2026-09-24: "i do not want a single button i want it
+  //    to do one thing. indoor and a sepeaate outdoor button"). A toggle makes you read a room
+  //    before you can act on it, and a sweep across six rooms with a toggle flips whichever ones
+  //    were already right back to wrong. A brush that only ever SETS is idempotent: click the
+  //    same room twice and nothing moves, so you can sweep without counting.
+  // ⚠ `on` is whether THIS room is already that; `armed` is which brush owns the next map click.
+  const isIndoor = !!ctx.area?.indoor;
+  const brush = (how, label, icon, mine, hint) => `
+      <button type="button" class="atlas-mc-tog${mine ? " on" : ""}${indoor === how ? " armed" : ""}"
+        data-atlas-indoor="${how}" title="${esc(indoor === how
+          ? `${label} brush is LIVE: click rooms on the map to make them ${label.toLowerCase()}. Press again, or Escape, to stop.`
+          : hint)}">
+        <i class="fa-solid ${icon}"></i>
+        <span class="atlas-mc-t">${label}</span>
+        <span class="atlas-mc-s">${indoor === how ? "live" : (mine ? "on" : "")}</span>
       </button>`;
-  };
+  // ⚠⚠ THE HALF ROW BESIDE THE BRUSHES SAYS WHAT TO DO NEXT (user, 2026-09-27: "atlas indoor
+  //    outdoor toggles are a bit confusing to use. how can we make it more obvious that the toggle
+  //    need to be toggled then the area left clicked"). An armed brush is the only control on this
+  //    card whose effect lands SOMEWHERE ELSE, on the next click, on the map. The two tooltips
+  //    already said so, and a tooltip is no use to somebody who does not yet know there is
+  //    anything to hover: the instruction has to be on the card, unprompted.
+  // ⚠ It reads differently once a brush is live, because "press one" and "now click the map" are
+  //   two different instructions and showing both at once is how a hint becomes wallpaper.
+  const kindHint = indoor === undefined ? "" : (indoor
+    ? `<span class="atlas-mc-kindhint live"><b>Live</b>Left click areas to set</span>`
+    : `<span class="atlas-mc-kindhint"><b>Set a room</b>Press one, then left click areas</span>`);
+  const kindRow = indoor === undefined ? "" : `
+    <div class="atlas-mc-sec">Room</div>
+    <div class="atlas-mc-kindrow">
+      ${brush("in", "Indoor", "fa-house", isIndoor,
+        "Indoor: under the roof the scene background shows, opening when it is seen. Press, then click rooms on the map.")}
+      ${brush("out", "Outdoor", "fa-tree", !isIndoor,
+        "Outdoor: always shown as the scene background draws it. Press, then click rooms on the map.")}
+      ${kindHint}
+    </div>`;
 
-  const fxIds = Object.keys(defs ?? {});
-  const fxRow = fxIds.map((id) => fxBtn(id, defs[id])).join("");
-  const clearOn = fxIds.every((id) => !desired(id));
+  // ⚠⚠ THE EFFECT ROW IS GONE FROM THE CARD (user, 2026-09-24: "remove the effect row fully").
+  //    The DATA and the API are untouched: a host still lays and clears effects, and the tint
+  //    still recolours the outline. What went is the strip of buttons on every room card, which
+  //    is a Keeper control for a thing most tables drive from their own rules anyway.
   const dirty = stageDirty(stage);
   // ⚠ The copy has to follow the mode. On the sheet nothing has happened until Apply; on the
   //   panel the click IS the change, and a tooltip saying "stage" would be a lie about what
   //   just occurred.
-  const clearTitle = staging
-    ? "Stage ALL effects off (LOS stays as it stands — re-toggle by hand)"
-    : "Clear ALL effects (LOS stays as it stands, re-toggle by hand)";
+
 
   // ONE ROW when the surface can rename: the letter is the handle and the field IS the name, so
   // the name is not printed twice and a line is saved. Without rename the row is a plain readout.
@@ -266,16 +303,24 @@ export function roomCardHTML(ctx, { staged, defs = {}, staging = true, rename = 
   const kill = remove === null ? "" : `<button type="button" class="atlas-mc-kill" data-atlas-delete
       title="${esc(`Delete room ${ctx.label}, its outline, its label and every connection to it. You will be asked first.`)}"><i class="fa-solid fa-trash-can"></i></button>`;
 
+  // ⚠ THE BADGE SITS WITH THE LETTER, because indoor is a fact about the room in the same way
+  //   its name is, and while a brush is live you are reading this at a glance between clicks
+  //   rather than studying the row below (user, 2026-09-24: "next to the room name and ltter
+  //   they get a house or a tree icon in the panel").
+  const badge = indoor === undefined ? "" :
+    `<i class="fa-solid ${isIndoor ? "fa-house" : "fa-tree"} atlas-mc-kindbadge${isIndoor ? " in" : ""}"
+       title="${isIndoor ? "Indoor" : "Outdoor"}"></i>`;
+
   const head = rename
-    ? `<div class="atlas-mc-room">${mover}<b>${esc(ctx.label)}</b><input type="text" class="atlas-mc-name"
+    ? `<div class="atlas-mc-room">${mover}<b>${esc(ctx.label)}</b>${badge}<input type="text" class="atlas-mc-name"
       data-atlas-name="${esc(ctx.label)}" value="${esc(ctx.name ?? "")}" placeholder="unnamed"
       title="${esc(`Name room ${ctx.label}. Players see this. Clear it to go back to the letter alone.`)}">${hide}${kill}</div>`
-    : `<div class="atlas-mc-room">${mover}<b>${esc(ctx.label)}</b>${ctx.name ? ` · ${esc(ctx.name)}` : ""}${hide}${kill}</div>`;
+    : `<div class="atlas-mc-room">${mover}<b>${esc(ctx.label)}</b>${badge}${ctx.name ? ` · ${esc(ctx.name)}` : ""}${hide}${kill}</div>`;
 
   const redrawing = draw === true;
   const joined = connect === true;
   const live = (tool === "square" || tool === "line") ? tool : null;
-  const mapRow = mapRowHTML({ label: ctx.label, connect, draw, tool, traffic });
+  const mapRow = mapRowHTML({ label: ctx.label, connect, draw, tool, traffic, maps });
 
   // While armed, the card says so: a tool that has quietly changed what your next click means is
   // the kind that makes people distrust the whole panel. A drawing in flight comes first: it owns
@@ -313,13 +358,7 @@ export function roomCardHTML(ctx, { staged, defs = {}, staging = true, rename = 
       ${tog("losThrough", "Through", "Can sight pass THROUGH it to somewhere beyond?")}
       ${door}
     </div>
-    <div class="atlas-mc-sec">Effect</div>
-    <div class="atlas-mc-fxrow">
-      ${fxRow}
-      <button type="button" class="atlas-mc-fx clear${clearOn ? " on" : ""}" data-atlas-fx="" title="${esc(clearTitle)}">
-        <i class="fa-solid fa-ban"></i><span>None</span>
-      </button>
-    </div>
+    ${kindRow}
     ${mapRow}
     ${foot}
   </div>`;
@@ -332,6 +371,7 @@ export function roomCardHTML(ctx, { staged, defs = {}, staging = true, rename = 
  * `closest` and `dataset`, so a plain stand-in tests it.
  *
  * @returns {{kind: "los", field: string} | {kind: "fx", id: string|null} | {kind: "draw", how: string}
+ *           | {kind: "indoor", how: "in"|"out"}
  *           | {kind: "delete"|"move"|"doorway"|"connect"|"traffic"|"blackout"|"apply"} | null}
  */
 export function cardTarget(el) {
@@ -347,8 +387,12 @@ export function cardTarget(el) {
   if (drawEl) return { kind: "draw", how: drawEl.dataset?.atlasDraw };
   const trafEl = el?.closest?.("[data-atlas-traffic]");
   if (trafEl) return { kind: "traffic" };
+  const mapsEl = el?.closest?.("[data-atlas-maps]");
+  if (mapsEl) return { kind: "maps" };
   const dark = el?.closest?.("[data-atlas-blackout]");
   if (dark) return { kind: "blackout" };
+  const kind = el?.closest?.("[data-atlas-indoor]");
+  if (kind) return { kind: "indoor", how: kind.dataset?.atlasIndoor };
   const los = el?.closest?.("[data-atlas-los]");
   if (los) return { kind: "los", field: los.dataset?.atlasLos };
   const fx = el?.closest?.("[data-atlas-fx]");

@@ -15,6 +15,8 @@ import { CONFIG } from "./config.mjs";
 import { tokenArea, reachableAreas, neighbors } from "./los.mjs";
 import { sightConnections } from "./data.mjs";
 import { retargetPanel, openRoomPanel } from "./room-panel.mjs";
+import { seesEverything, seedsViewNow, previewing, onViewChange, resetView, forgetToken } from "./viewpoint.mjs";
+import { grantedAreas } from "./peek.mjs";
 
 let _installed = false;
 let _origIsVisible = null;
@@ -37,16 +39,28 @@ function localVisibleAreas() {
   const data = peekAreaData();
   if (!data) { _cache = { time: now, visible: null, sensed: null, own: null, data: null }; return _cache; }
   const own = new Set();
+  const viewers = [];
   for (const tok of canvas.tokens?.placeables ?? []) {
     const doc = tok.document;
-    if (!CONFIG.isOwnView(doc)) continue;             // only my own tokens seed my view
+    if (!seedsViewNow(doc)) continue;                 // only the viewpoint's tokens seed the view
     if (doc.flags?.[CONFIG.flagScope]?.areaMarker) continue;
+    viewers.push(tok);
     const area = tokenArea(tok.center.x, tok.center.y, data.areas);
     if (area) own.add(area);
   }
   // ⚠ SIGHT graph, not the travel graph: a doorway seals sight across one connection without
   //   disconnecting the rooms. A blacked-out room is sealed inside hasLOS itself.
   const visible = reachableAreas(sightConnections(data), [...own], data.areas);
+  // ⚠⚠ A PEEK IS GRANTED, NEVER AN ORIGIN. The Keeper hands one room to one token, and it goes
+  //    in HERE, after the graph has been walked, so it opens that room and stops: peeking into a
+  //    hall does not hand over everything the hall connects to. Seeding from it instead would do
+  //    exactly that, and would look right on a small map.
+  // ⚠ A LOOK, NOT A SENSE, so it joins `visible` and not `sensed`: the creatures in there draw
+  //   as themselves and the indoor map opens over that one room.
+  for (const tok of viewers) {
+    const peek = tok.document?.flags?.[CONFIG.flagScope]?.peek;
+    if (peek) for (const label of grantedAreas(peek, data.areas)) visible.add(label);
+  }
   // Host "sense" effects (e.g. tremor sense) reveal EXTRA areas beyond LOS. Tracked as SENSED, NOT seen:
   // a sensed token renders (so the player knows something's there) but as an anonymous silhouette, and
   // it NEVER gains line of sight (hasLOS is computed separately) — so it can't be targeted/attacked.
@@ -56,7 +70,14 @@ function localVisibleAreas() {
   //   silhouette: the player is told something is there, in a room that is not supposed to exist.
   const sensed = new Set();
   try {
-    const extra = CONFIG.extraAreas?.(own, data, { neighbors });
+    // ⚠⚠ THE HOST IS TOLD WHOSE EYES THESE ARE. A sense hook has no other way to know: left
+    //    to work it out alone it asks "which Crust-bearing tokens do I OWN", and a GM owns every
+    //    actor in the world, so previewing through one Delver kept handing out another Delver's
+    //    tremor sense (user, 2026-09-24: "when i select someone who is not bunk they should not
+    //    still be seeing the crust vision from him"). It is the same mistake the eight isGM sites
+    //    made, one layer out: identity where the question was viewpoint.
+    // ⚠ ADDITIVE. A host that ignores `viewers` behaves exactly as it did.
+    const extra = CONFIG.extraAreas?.(own, data, { neighbors, viewers });
     if (extra) for (const a of extra) if (!visible.has(a) && !data.areas?.[a]?.blackout) sensed.add(a);
   } catch (e) { console.warn("Atlas | extraAreas hook error — ignored", e); }
   _cache = { time: now, visible, sensed, own, data };
@@ -89,10 +110,15 @@ function installVisibilityOverride() {
     get() {
       const base = _origIsVisible.get.call(this);
       try {
-        if (game.user.isGM) return base;              // GM sees everything
+        if (seesEverything()) return base;            // the GM, with the dial at rest, sees everything
+        // ⚠⚠ IN A PREVIEW, `base` IS STILL THE GM ANSWER, and Foundry draws a GM every token
+        //    hidden with the eye icon. Without this the preview reassures you about the one thing
+        //    you most wanted it to check: that the ambush waiting in the next room is not on
+        //    screen. A preview that lies is worse than not having one.
+        if (previewing() && this.document?.hidden) return false;
         if (!base) return false;                      // already invisible (native vision / manual hide)
         const doc = this.document;
-        if (!CONFIG.filterToken(doc) || CONFIG.isOwnView(doc)) return base;  // marker / my own token → default
+        if (!CONFIG.filterToken(doc) || seedsViewNow(doc)) return base;  // marker / the eyes I am using → default
         const vis = localVisibleAreas();
         if (!vis.visible) return base;                // SELF-GATE: scene has no areas → no-op
         const area = tokenArea(this.center.x, this.center.y, vis.data.areas);
@@ -116,6 +142,37 @@ function requestVisibilityRefresh() {
   for (const t of canvas.tokens?.placeables ?? []) {
     try { t.renderFlags?.set?.({ refreshVisibility: true }); } catch (_) { /* version-guard */ }
   }
+  announceVisibility();
+}
+
+// ---- the answer, published ----
+//
+// ⚠ ONE ANSWER, MANY DRAWINGS. Covers ask exactly what the tokens ask, and must ask it the same
+//   way: a second computation that walks the graph itself would drift from this one the first
+//   time a rule changed, and the symptom would be a roof over a room whose occupants are on
+//   screen. Anything that draws from sight reads THIS.
+const _visListeners = [];
+
+/** The rooms the current viewpoint can see and sense, or null on a scene with no areas. */
+export function visibleAreas() {
+  const v = localVisibleAreas();
+  return v?.data ? { visible: v.visible, sensed: v.sensed, own: v.own, data: v.data } : null;
+}
+
+/**
+ * Register a callback for "the answer may have changed, redraw".
+ *
+ * ⚠ A CALLBACK, NOT AN IMPORT, for the same reason viewpoint.mjs uses one: cover.mjs reads this
+ *   file, so this file must not read cover.mjs.
+ */
+export function onVisibilityChange(fn) {
+  if (typeof fn === "function" && !_visListeners.includes(fn)) _visListeners.push(fn);
+}
+
+function announceVisibility() {
+  for (const fn of _visListeners) {
+    try { fn(); } catch (e) { console.warn("Atlas | visibility listener failed, ignored", e); }
+  }
 }
 
 // Public: force an immediate visibility recompute. A host calls ATLAS.refresh() after toggling a sense
@@ -126,13 +183,28 @@ export function refresh() { invalidateCache(); requestVisibilityRefresh(); }
 // A token revealed by a sense (not LOS) shows as a featureless black shape with ALL identifying detail
 // hidden — you know something's there and roughly where, not whether it's a guard, a bandit, or a wolf.
 // Purely local PIXI state (tint/child visibility), so it's never exposed to other players or the GM.
+// ⚠⚠ EVERY CHILD, NOT A LIST OF NAMES. This used to hide nameplate, bars, effects, border and
+//    tooltip by name, which covers what CORE draws and nothing else. A host system hangs its own
+//    overlays on the token placeable (a health arc, the number inside it), and those sailed
+//    straight through: the table saw featureless black shapes wearing health bars and a number
+//    (user, 2026-09-24: "i am seeing a lot of silohettes with numbers on them"). A silhouette is
+//    "something is there and nothing more", so anything drawn on the token goes, whatever added it
+//    and whatever the next Foundry version calls it.
+// ⚠ The token's IMAGE is not a child: it lives in the primary group as `token.mesh`, so clearing
+//   the children leaves the shape itself intact, which is the whole point.
+// ⚠ ONLY WHAT WE HID IS REMEMBERED. A child somebody else had already hidden is not ours to
+//   restore, and re-showing it later would put back something the host meant to keep off.
 function silhouette(token) {
   if (token.mesh) token.mesh.tint = 0x000000;                 // solid black — image unseen
-  if (token.nameplate) token.nameplate.visible = false;       // no name
-  if (token.bars) token.bars.visible = false;                 // no HP bar
-  if (token.effects) token.effects.visible = false;           // no status icons
-  if (token.border) token.border.visible = false;             // no selection/disposition border
-  if (token.tooltip) token.tooltip.visible = false;           // no elevation tooltip
+  const hidden = token._atlasHidden ?? [];
+  // Re-scanned on every refresh rather than once: Foundry rebuilds these children, so a list taken
+  // at the first pass goes stale and the replacements draw.
+  for (const child of token.children ?? []) {
+    if (!child?.visible) continue;
+    child.visible = false;
+    if (!hidden.includes(child)) hidden.push(child);
+  }
+  token._atlasHidden = hidden;
   token._atlasSilhouette = true;
 }
 
@@ -140,6 +212,14 @@ function silhouette(token) {
 function clearSilhouette(token) {
   if (!token._atlasSilhouette) return;
   token._atlasSilhouette = false;
+  // ⚠ PUT BACK WHAT WE TOOK, BY HAND. Foundry's re-derive below only knows about its OWN children,
+  //   so a host's health arc hidden by us would stay hidden for the rest of the session: the bug
+  //   would move from "the silhouette shows a health bar" to "this creature has lost its health
+  //   bar forever", which is worse because nothing on screen says why.
+  for (const child of token._atlasHidden ?? []) {
+    try { if (!child.destroyed) child.visible = true; } catch (_) { /* gone with a redraw */ }
+  }
+  token._atlasHidden = null;
   if (token.mesh) token.mesh.tint = 0xFFFFFF;                 // drop the black tint…
   // …then ask Foundry to re-derive mesh tint + child visibility from the document.
   try { token.renderFlags?.set?.({ refreshMesh: true, refreshNameplate: true, refreshBars: true, refreshEffects: true, refreshState: true }); } catch (_) { /* version-guard */ }
@@ -148,7 +228,12 @@ function clearSilhouette(token) {
 // Decide a token's appearance on THIS client each refresh: silhouette if its area is sensed-only, else
 // normal. GM always sees normal. Re-applied every refresh (Foundry re-derives the sprite from the doc).
 function refreshSenseAppearance(token) {
-  if (game.user.isGM) return;                                 // GM sees everything as-is
+  // ⚠⚠ CLEAR BEFORE RETURNING. This was a bare early return, which was safe only while the
+  //    viewer could never change: a GM had no way to silhouette anything, so there was never
+  //    anything to undo. In a preview they can, and returning without clearing leaves the token
+  //    black on the GM's own map with nothing left that will ever repaint it (user, 2026-09-24:
+  //    "staying on once i toggle the view off").
+  if (seesEverything()) { clearSilhouette(token); return; }   // GM at rest sees everything as-is
   if (token.document?.flags?.[CONFIG.flagScope]?.areaMarker) return;
   const v = localVisibleAreas();
   if (!v.data) { clearSilhouette(token); return; }            // SELF-GATE: no areas → normal
@@ -221,7 +306,10 @@ export function installRuntime() {
     // layer.preview, so a ghost was never counted in the answer anyway.
     if (token.isPreview) return;
     const doc = token.document;
-    if (!CONFIG.isOwnView(doc)) return;
+    // ⚠ THE SENSOR FOLLOWS THE VIEWPOINT TOO. In a preview it is the token being looked
+    //   through whose movement re-computes the fog, not the GM's own tokens, or the preview
+    //   freezes the moment you start moving the token you are watching.
+    if (!seedsViewNow(doc)) return;
     if (doc.flags?.[CONFIG.flagScope]?.areaMarker) return;
     const data = peekAreaData();
     if (!data) return;                                // SELF-GATE
@@ -239,6 +327,25 @@ export function installRuntime() {
     try { refreshSenseAppearance(token); } catch (e) { console.warn("Atlas | sense-appearance error — ignored", e); }
   });
 
+  // ⚠⚠ A TOKEN FLAG IS NOT A SCENE FLAG, and the fog cache did not know that. Everything else
+  //    that changes what you can see arrives as a scene update, a turned dial or a room
+  //    crossing, so those were the only three things that invalidated. A peek is written onto
+  //    the TOKEN, which is an updateToken, which matched none of them: the 200ms cache went on
+  //    answering with the old set and the grant did nothing until some unrelated event poked
+  //    it. The Keeper had to flip the player-view dial on and off to see their own peek land
+  //    (user, 2026-09-24: "sometimes a action is required to get a vision refresh we don't want
+  //    that").
+  // ⚠ EVERY CLIENT, not just the Keeper's. The player being granted the look is the one who
+  //   most needs the redraw, and the flag reaches them as the same hook.
+  // ⚠ An unset arrives as the `-=peek` deletion key, not as `peek`, so a revoke is invisible
+  //   to a plain property test and the room would stay open after the peek ended.
+  Hooks.on("updateToken", (doc, changes) => {
+    const fk = changes?.flags?.[CONFIG.flagScope];
+    if (!fk || !("peek" in fk || "-=peek" in fk)) return;
+    invalidateCache();
+    requestVisibilityRefresh();
+  });
+
   // a LOS toggle / reset must hide & reveal live, not only on movement
   Hooks.on("updateScene", (scene, changes) => {
     if (scene?.id !== canvas?.scene?.id) return;
@@ -249,8 +356,29 @@ export function installRuntime() {
     requestVisibilityRefresh();
   });
 
-  // fresh scene → forget per-token room memory
-  Hooks.on("canvasReady", () => { _lastArea.clear(); invalidateCache(); });
+  // The view changed under us: every cached answer on this client is now about the wrong viewer.
+  // ⚠ localVisibleAreas() holds its answer for 200ms and the canvas holds whatever it last
+  //   drew, so without this a turned dial shows the previous viewer's map. A preview that lags
+  //   is a preview that lies, which is worse than not having one.
+  onViewChange(() => {
+    _lastArea.clear();
+    invalidateCache();
+    // ⚠ STRIP EVERY SILHOUETTE, then let the refresh below re-apply the ones the new viewer
+    //   earns. Leaning on the refresh alone to undo them assumes it reaches every token, and a
+    //   token it misses stays black with no second chance.
+    for (const t of canvas?.tokens?.placeables ?? []) {
+      try { clearSilhouette(t); } catch (_) { /* mid-draw: the refresh below catches it */ }
+    }
+    requestVisibilityRefresh();
+  });
+
+  // ⚠ NEVER STRAND THE CLIENT LOOKING THROUGH EYES THAT ARE GONE. A deleted token would
+  //   otherwise leave the fog pinned to a viewer that no longer exists, with no way back except
+  //   knowing the dial is there.
+  Hooks.on("deleteToken", (doc) => forgetToken(doc?.id));
+
+  // fresh scene → forget per-token room memory, and stop looking through last scene's token
+  Hooks.on("canvasReady", () => { resetView(); _lastArea.clear(); invalidateCache(); });
 
   console.log("Atlas | runtime installed (per-client visibility + boundary sensor)");
 }

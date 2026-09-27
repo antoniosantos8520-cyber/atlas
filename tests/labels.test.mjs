@@ -168,3 +168,22 @@ test("move mode does not resurrect an unnamed label", () => {
 test("move mode does not show a player a hidden room's label", () => {
   assert.equal(targetAlpha(named, { opacity: 0.6, hovered: "A", movable: true, blackout: true }), 0);
 });
+
+// ---- covers ----
+
+test("⚠ a covered room does not announce its name", () => {
+  // The label is a token and tokens draw above the cover, so a roofed room sat under a readable
+  // plate saying "C. Library", handing over the one thing the cover exists to withhold.
+  assert.equal(targetAlpha(named, { covered: true, opacity: 0.8 }), 0);
+  assert.equal(targetAlpha(named, { covered: false, opacity: 0.8 }), 0.8, "an open room still reads");
+});
+
+test("the Keeper keeps every plate, covered or not, because the covers are their own doing", () => {
+  assert.equal(targetAlpha(named, { covered: true, isGM: true, opacity: 0.8 }), 0.8);
+});
+
+test("a cover hides a plate exactly as a blackout does, and either alone is enough", () => {
+  assert.equal(targetAlpha(named, { blackout: true, covered: false, opacity: 1 }), 0);
+  assert.equal(targetAlpha(named, { blackout: false, covered: true, opacity: 1 }), 0);
+  assert.equal(targetAlpha(named, { blackout: true, covered: true, opacity: 1 }), 0);
+});

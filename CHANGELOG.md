@@ -11,6 +11,24 @@ Newest first. A version heading is dated on the day it was released; an unreleas
 
 ---
 
+## Unreleased
+
+### Fixed
+
+- **A fresh clone of this repo could not load the module.** `scripts/atlas.mjs` imports
+  `viewpoint.mjs`, `cover.mjs`, `peek.mjs`, `view-banner.mjs` and `maps-dialog.mjs`, and five
+  other files import them in turn, but not one of those was ever added to git. A missing ES
+  module is fatal rather than a warning, so the module died on load for anyone who cloned it.
+  All five are here now, with their tests. Nothing about how Atlas behaves changes: they were
+  only ever missing from the box.
+
+### Changed
+
+- **The room card says what the Indoor and Outdoor brushes actually do.** The empty half of the
+  Room row now carries the instruction: "Press one, then left click areas" while nothing is armed,
+  and "Live / Left click areas to set" in amber once a brush is. Both buttons already said so in a
+  tooltip, which is no help to somebody who does not know there is anything to hover.
+
 ## 1.0.2 (2026-09-24)
 
 ### Added

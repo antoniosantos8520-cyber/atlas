@@ -188,6 +188,80 @@ export function setBlackout(data, label, on) {
 
 export function isBlackedOut(data, label) { return !!data?.areas?.[label]?.blackout; }
 
+/**
+ * INDOOR: is this room under the roof the scene background shows?
+ *
+ * ⚠ A PLAIN SWITCH, because the picture is not the room's business. One indoor map serves the
+ *   whole scene and every indoor room clips its own window into it, so a room only has to say
+ *   whether it is under cover, never which cover.
+ */
+export function setIndoor(data, label, on) {
+  if (!data.areas?.[label]) return data;
+  return { ...data, areas: { ...data.areas, [label]: { ...data.areas[label], indoor: !!on } } };
+}
+
+export function isIndoor(data, label) { return !!data?.areas?.[label]?.indoor; }
+
+/** Does this map use indoor rooms at all? Lets the paint path stay out of the way when it does not. */
+export function anyIndoor(data) {
+  return Object.values(data?.areas ?? {}).some((a) => !!a?.indoor);
+}
+
+/**
+ * The scene's indoor map: the same view as the background with the roofs off.
+ *
+ * ⚠ ONE IMAGE FOR THE SCENE, NOT ONE PER ROOM. Both pictures are the same frame, so every room
+ *   clipping its own window into the one image lines up by construction. Per-room images would
+ *   have to be cut by hand and would drift by a pixel each.
+ * ⚠ SETTING IT IS WHAT CHOOSES THE MODE. With one, the background is the exterior and an indoor
+ *   room reveals the floor when seen. Without one, the background is the floorplan and an indoor
+ *   room darkens when it is not.
+ */
+export function setIndoorMap(data, src) {
+  const value = (typeof src === "string" && src.trim()) ? src.trim() : null;
+  // ⚠⚠ NULL, NOT DELETED. writeAreaData goes through setFlag, which MERGES, so a key removed
+  //    from the object is simply not mentioned in the update and the OLD value survives in the
+  //    scene. Clearing the interior looked like it worked (the row went) and left every indoor
+  //    room still reading a picture that had been dropped. Same trap marker.mjs documents for
+  //    areas. A stored null reads back as none, and needs no delete.
+  return { ...data, indoorMap: value };
+}
+
+export function indoorMapOf(data) { return data?.indoorMap ?? null; }
+
+/**
+ * THE PALETTE: every map laid in on this scene, in the order they were added.
+ *
+ * ⚠ THE PALETTE AND THE LIVE ONE ARE DIFFERENT FACTS. `maps` is what you have; `indoorMap` is
+ *   which of them indoor rooms are showing. Keeping both means swapping the interior for a
+ *   different picture is one click rather than a re-pick, and it is the seam a per-room slot (a
+ *   second floor) grows out of.
+ * ⚠ THE SCENE BACKGROUND IS NOT IN HERE. It is Foundry's own field with its own editor, and a
+ *   second copy of it is a second thing to get out of step.
+ */
+export function mapsOf(data) {
+  return Array.isArray(data?.maps) ? data.maps.filter((s) => typeof s === "string" && s) : [];
+}
+
+export function addMap(data, src) {
+  const value = (typeof src === "string" && src.trim()) ? src.trim() : null;
+  if (!value) return data;
+  const maps = mapsOf(data);
+  if (maps.includes(value)) return data;            // laying the same picture twice is a no-op
+  return { ...data, maps: [...maps, value] };
+}
+
+/**
+ * ⚠ DROPPING THE LIVE MAP CLEARS `indoorMap` TOO, or the scene keeps pointing at a picture it
+ *   no longer has and every indoor room quietly goes back to darkening.
+ */
+export function removeMap(data, src) {
+  const maps = mapsOf(data);
+  if (!maps.includes(src)) return data;
+  const next = { ...data, maps: maps.filter((s) => s !== src) };
+  return indoorMapOf(next) === src ? setIndoorMap(next, null) : next;
+}
+
 /** Is any room on this map blacked out? The movement gate's cheap way to stay out of the way. */
 export function anyBlackout(data) {
   return Object.values(data?.areas ?? {}).some((a) => a?.blackout);

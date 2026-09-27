@@ -19,8 +19,10 @@
 import { CONFIG } from "./config.mjs";
 import { labelOpacity, labelFontSize } from "./settings.mjs";
 import { labelTokenData, labelSig } from "./marker.mjs";
+import { seesEverything, onViewChange } from "./viewpoint.mjs";
 
 let _hovered = null;      // the room label the cursor is currently over (from tooltip.mjs)
+let _covered = new Set();   // rooms currently wearing a cover on this client (cover.mjs pushes it)
 let _movable = false;     // is move mode running? (pushed in by move-area.mjs)
 let _authoring = false;   // is the room panel open? (pushed in by room-panel.mjs)
 
@@ -82,17 +84,36 @@ const isLocked = (scene) => !!scene?.getFlag?.(CONFIG.flagScope, "areasLocked");
  *   Brightening a name plate answers the question "which one am I about to grab", and outside move
  *   mode nobody is grabbing anything: it is just the map twitching as the cursor crosses it.
  */
-export function targetAlpha(marker, { hovered = null, isGM = false, opacity = 1, blackout = false, movable = false, authoring = false } = {}) {
+export function targetAlpha(marker, { hovered = null, isGM = false, opacity = 1, blackout = false, covered = false, movable = false, authoring = false } = {}) {
   if (!marker) return null;
   // ⚠ A hidden room has no label at the table, named or not, hovered or not. This is the FIRST
   //   test on purpose: every rule below it is about how prominent a label should be, and a blacked
   //   out room's label should not be there at all.
-  if (blackout && !isGM) return 0;
+  // ⚠ A COVERED ROOM DOES NOT ANNOUNCE ITS NAME. The label is a token and tokens draw above the
+  //   cover, so without this a roofed room sat under a readable plate saying "C. Library", which
+  //   hands over the one thing the cover exists to withhold. Same answer as a blackout, for the
+  //   same reason, so it is the same line.
+  if ((blackout || covered) && !isGM) return 0;
   // ⚠ THE AUTHORING VIEW IS THE KEEPER'S ALONE. isGM is required as well as the flag, so that a
   //   future caller cannot hand this to a player's client by accident.
   const lettered = authoring && isGM;
   if (!isNamed(marker) && !lettered) return 0;
   return (movable && marker.label && marker.label === hovered) ? 1 : opacity;
+}
+
+/**
+ * cover.mjs tells us which rooms are shut. PUSHED IN, not imported.
+ *
+ * ⚠ cover.mjs already reads runtime.mjs, and runtime.mjs is reached from room-panel.mjs, which
+ *   reads this file. Importing the cover set from here would close that ring. It is the same
+ *   shape labelsMovable() and labelsAuthoring() already use, for the same reason.
+ */
+export function labelsCovered(labels) {
+  const next = labels instanceof Set ? labels : new Set(labels ?? []);
+  if (next.size === _covered.size && [...next].every((l) => _covered.has(l))) return _covered;
+  _covered = next;
+  refreshLabels();
+  return _covered;
 }
 
 function applyTo(token) {
@@ -103,11 +124,12 @@ function applyTo(token) {
   const scene = token.document.parent;
   token.mesh.alpha = targetAlpha(marker, {
     hovered: _hovered,
-    isGM: !!game.user?.isGM,
+    isGM: seesEverything(),
     opacity: labelOpacity(),
     movable: _movable,
     authoring: _authoring,
-    blackout: !!scene?.flags?.[CONFIG.flagScope]?.areaData?.areas?.[marker.label]?.blackout
+    blackout: !!scene?.flags?.[CONFIG.flagScope]?.areaData?.areas?.[marker.label]?.blackout,
+    covered: _covered.has(marker.label)
   });
   // ⚠ ⚠ AND THE BORDER FOUNDRY DRAWS FOR US. Token#_refreshState sets border.visible from
   //    `controlled || hover`, and it knows nothing about mesh.alpha, so an UNNAMED room's label,
@@ -167,6 +189,8 @@ export async function rebuildLabels(scene) {
 }
 
 export function installLabels() {
+  onViewChange(() => refreshLabels());
+
   // Foundry re-derives mesh alpha from the document on every mesh refresh, so we
   // re-assert ours after it (same ordering the sense-silhouette relies on).
   Hooks.on("refreshToken", (token) => { try { applyTo(token); } catch (_) {} });

@@ -104,8 +104,10 @@ ATLAS.configure({
   //    or they get movement-gated the moment a GM turns Traffic on. Return true to exempt a token.
   skipMovementGate: (doc, movement) => !!doc.flags?.["my-system"]?.prop,
 
-  // extra areas a viewer can see beyond normal LOS (e.g. a tremor sense that hears through walls)
-  extraAreas: (ownAreas, data, { neighbors }) => null,
+  // extra areas a viewer can see beyond normal LOS (e.g. a tremor sense that hears through walls).
+  // ⚠ SCOPE IT TO `viewers`, the tokens this view is being computed for, NOT to "tokens I own":
+  //    a GM owns every actor, so an ownership test hands out every creature's senses at once.
+  extraAreas: (ownAreas, data, { neighbors, viewers }) => null,
 });
 ```
 

@@ -27,11 +27,12 @@ export const CONFIG = {
   // set of LOS flags WRITTEN ONCE when the effect is applied (Web seals its room) — clearing an effect never
   // writes LOS back (the GM re-toggles by hand). Any game MECHANICS (movement costs, damage, blinding) are
   // the host system's business, keyed by the effect id. Hosts extend/replace via ATLAS.configure({ areaEffects }).
-  areaEffects: {
-    web:   { label: "Web",   icon: "fa-spider", tint: "#d8dee6", los: { losIn: false, losOut: false } },
-    fire:  { label: "Fire",  icon: "fa-fire",   tint: "#ff6b2e" },
-    smoke: { label: "Smoke", icon: "fa-smog",   tint: "#8a8f98" },
-  }
+  // ⚠ EMPTY BY DEFAULT (user, 2026-09-24: "web fire smoke can go"). Atlas used to ship Web,
+  //   Fire and Smoke, which put three buttons on every room card whether or not the table had
+  //   any use for them, and took the space the room controls actually needed. The SEAM is
+  //   untouched: a host registers whatever its own rules call for, and the card grows a row
+  //   only when there is something to put in it.
+  areaEffects: {}
 };
 
 export function configure(opts = {}) {

@@ -8,7 +8,8 @@ import { CONFIG, configure } from "./config.mjs";
 import { installRuntime, refresh as refreshVisibility } from "./runtime.mjs";
 import { installTooltip } from "./tooltip.mjs";
 import { hasLOS, tokenArea, areaAtPoint, distance } from "./los.mjs";
-import { readAreaData, sightConnections } from "./data.mjs";
+import { readAreaData, writeAreaData, sightConnections, setIndoor, isIndoor,
+         setIndoorMap, indoorMapOf } from "./data.mjs";
 import { placeRoom, removeMarker, clearAllAreas, rectPoints, renameArea, registerMarkerSheet, installMarkerHoverGuard } from "./marker.mjs";
 import { applyAreaEffect, removeAreaEffect, readAreaEffects, restyleOutlines } from "./effects.mjs";
 import { initTrace } from "./trace.mjs";
@@ -21,6 +22,12 @@ import { installMoveArea } from "./move-area.mjs";
 import { installPairMode } from "./pair.mjs";
 import { installActiveRoom } from "./active-room.mjs";
 import { installLabels, rebuildLabels, refreshLabels } from "./labels.mjs";
+import { installViewpoint, toggleView as flipView, viewAs as lookThrough,
+         resetView as backToGM, viewMode as whichView } from "./viewpoint.mjs";
+import { installViewBanner } from "./view-banner.mjs";
+import { installCover, repaintCovers, liveCovers } from "./cover.mjs";
+import { openMapsDialog } from "./maps-dialog.mjs";
+import { installPeek, togglePeekMode, setPeek, peekToken } from "./peek.mjs";
 
 const MODULE_ID = "atlas";
 
@@ -77,7 +84,121 @@ const ATLAS = {
   rebuildLabels(scene) { return rebuildLabels(scene ?? canvas.scene); },            // redraw label textures at the current size slider
   refreshLabels() { return refreshLabels(); },                                      // re-apply resting/hover opacity now
   restyleOutlines(scene) { return restyleOutlines(scene ?? canvas.scene); },        // re-apply the overlay colour/opacity settings
+  // --- the VIEWPOINT: look through a token's eyes to check your own map (GM only, this client only) ---
+  toggleView() { return flipView(); },                                             // the macro: into the selection's eyes, or back
+  viewAs(...tokens) { return lookThrough(...tokens); },                            // documents, placeables or ids; none = the party view
+  viewAsGM() { return backToGM(); },                                               // the escape hatch
+  viewMode() { return whichView(); },                                              // "gm" or "player"
+  createViewMacro() { return makeViewMacro(); },                                   // drops the toggle into the Macro Directory
+  createPeekMacro() { return makePeekMacro(); },                                   // and the peek
+  // --- indoor rooms: the roof comes off what you can see into (per client, live) ---
+  setIndoorMap(src, scene) { return applyIndoorMap(scene ?? canvas.scene, src); },  // the same view, roofs off
+  indoorMap(scene) { return indoorMapOf(readAreaData(scene ?? canvas.scene)); },
+  setIndoor(labels, on = true, scene) { return applyIndoor(scene ?? canvas.scene, labels, on); },
+  isIndoor(label, scene) { return isIndoor(readAreaData(scene ?? canvas.scene), label); },
+  // --- the peek: one room, one player, right now (GM only) ---
+  peek() { return togglePeekMode(); },                                             // the macro: on for the selected token, or off
+  peekAs(token) { return setPeek(token ?? null); },                                // or name the token outright
+  peeking() { return peekToken(); },                                               // whose peek is running
+  openMaps(scene) { return openMapsDialog(scene ?? canvas.scene); },               // the scene's map palette
+  covers() { return liveCovers(); },                                               // what is painted on THIS screen now
+  refreshCovers() { return repaintCovers(); },
 };
+
+/**
+ * Put the player-view toggle in the Macro Directory, ready to drag to the hotbar.
+ *
+ * ⚠ ON DEMAND, NEVER ON INSTALL. Creating world documents behind a GM's back is how a module
+ *   ends up owning a corner of somebody else's world. The user asked for a macro, so this makes
+ *   one when asked and not before.
+ */
+async function makeViewMacro() {
+  if (!game.user?.isGM) { ui.notifications?.warn("Atlas: the player view is a GM tool."); return null; }
+  return makeMacro("Atlas: player view", "ATLAS.toggleView();", "icons/svg/eye.svg");
+}
+
+/** The peek: select the token that is looking, press, then click the room. */
+async function makePeekMacro() {
+  return makeMacro("Atlas: peek", "ATLAS.peek();", "icons/svg/door-exit.svg");
+}
+
+async function makeMacro(name, command, img) {
+  if (!game.user?.isGM) { ui.notifications?.warn("Atlas: macros are GM-only."); return null; }
+  const existing = game.macros?.find((m) => m.name === name);
+  if (existing) {
+    if (existing.command !== command) await existing.update({ command });
+    ui.notifications?.info(`Atlas: "${name}" is already in your Macro Directory.`);
+    return existing;
+  }
+  // ⚠ The class through foundry.documents first: the bare global is the deprecated spelling.
+  const Cls = foundry.documents?.Macro ?? globalThis.Macro;
+  const macro = await Cls.create({ name, type: "script", scope: "global", command, img });
+  ui.notifications?.info(`Atlas: "${name}" added. Drag it from the Macro Directory to your hotbar.`);
+  return macro;
+}
+
+/**
+ * Mark one room or many as indoor.
+ *
+ * ⚠ ONE WRITE FOR THE WHOLE LIST. Marking up a building means six rooms at once, and six
+ *   separate setFlag calls would be six scene updates, six re-renders and six redraws.
+ */
+async function applyIndoor(scene, labels, on) {
+  if (!game.user?.isGM) { ui.notifications?.warn("Atlas: indoor rooms are GM-only."); return null; }
+  if (!scene) return null;
+  let data = readAreaData(scene);
+  for (const label of (Array.isArray(labels) ? labels : [labels])) data = setIndoor(data, label, on);
+  return writeAreaData(scene, data);
+}
+
+/**
+ * Point the scene at its indoor map. Pass nothing to clear it.
+ *
+ * ⚠ THE TWO PICTURES MUST BE THE SAME FRAME. They are stretched onto the same scene rect, so a
+ *   different SHAPE slides the floor against the walls. Nothing can detect a different CROP, so
+ *   the aspect ratio is checked and the rest is said out loud.
+ */
+async function applyIndoorMap(scene, src) {
+  if (!game.user?.isGM) { ui.notifications?.warn("Atlas: the indoor map is GM-only."); return null; }
+  if (!scene) return null;
+  // ⚠⚠ AN IMAGE THAT WILL NOT LOAD IS REFUSED, NOT STORED. The first version measured the
+  //    picture, swallowed the failure and wrote the path anyway, so a typo left the scene
+  //    pointing at nothing and the only sign was a console error at the moment you set it: by
+  //    the time you noticed the floor never appearing, the cause had scrolled away. Found by
+  //    the user pasting the placeholder path out of my own example, 2026-09-24.
+  if (src && !(await measure(src, scene))) return null;
+  return writeAreaData(scene, setIndoorMap(readAreaData(scene), src));
+}
+
+/**
+ * Load the image and check it is the same shape as the scene. Returns false if it is not usable.
+ *
+ * ⚠ A DIFFERENT SHAPE IS A WARNING, NOT A REFUSAL. Both maps get cropped out of a book by hand
+ *   and a few pixels either way is normal; a genuinely different FRAMING cannot be detected at
+ *   all, so the check says what it can and lets the author judge.
+ */
+async function measure(src, scene) {
+  let tex = null;
+  try {
+    const load = foundry.canvas?.loadTexture ?? globalThis.loadTexture;
+    tex = await load?.(src);
+  } catch (e) { tex = null; }
+  if (!tex?.width) {
+    ui.notifications?.error(`Atlas: "${src}" could not be loaded, so it was not set as the indoor map.`);
+    return false;
+  }
+  const d = scene.dimensions;
+  if (d?.sceneWidth) {
+    const want = d.sceneWidth / d.sceneHeight;
+    const got = tex.width / tex.height;
+    if (Math.abs(want - got) / want > 0.01) {
+      ui.notifications?.warn(`Atlas: the indoor map is ${tex.width}x${tex.height}, a different shape ` +
+        `from this scene (${Math.round(d.sceneWidth)}x${Math.round(d.sceneHeight)}). It is stretched ` +
+        "to fit, so the floor may not line up with the walls.");
+    }
+  }
+  return true;
+}
 
 // expose globally + on the module document (Foundry-recommended) so a host can call it
 globalThis.ATLAS = ATLAS;
@@ -98,7 +219,7 @@ Hooks.once("init", () => {
 
 // install the runtime once classes exist (before the canvas draws tokens), plus the hover readout,
 // the editor's live-refresh hook, the trace cleanup hook, and the GM scene-control button
-Hooks.once("setup", () => { installRuntime(); installTooltip(); installEditor(); initTrace(); installMarkerHoverGuard(); installLabels(); installMovement(); installRoomPanel(); installBlackout(); installMoveArea(); installPairMode(); installActiveRoom(); });
+Hooks.once("setup", () => { installRuntime(); installTooltip(); installEditor(); initTrace(); installMarkerHoverGuard(); installLabels(); installMovement(); installRoomPanel(); installBlackout(); installMoveArea(); installPairMode(); installActiveRoom(); installViewpoint(); installViewBanner(); installCover(); installPeek(); });
 
 registerControls();
 
