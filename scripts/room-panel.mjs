@@ -26,6 +26,8 @@ import { startTrace, startBox, tracing, liveTool, cancelDrawing } from "./trace.
 import { retintFromData } from "./effects.mjs";
 import { roomCardHTML, mapRowHTML, cardTarget, committedEffects, esc } from "./room-card.mjs";
 import { openMapsDialog } from "./maps-dialog.mjs";
+// ⚠ The Maps button is the only way in to adaptive areas, and it is WIP: default off.
+import { adaptiveAreasOn } from "./settings.mjs";
 import { areaAtPoint } from "./los.mjs";
 import { creatureAt } from "./hit.mjs";
 
@@ -80,7 +82,7 @@ function emptyHTML(scene) {
         ? "Click any room on the map to bring its controls here."
         : "Draw the first room with Square or Line, then click inside it to bring its controls here."}</p>
     </div>
-    ${mapRowHTML({ label: null, draw: false, tool: liveTool(), traffic: movementRestricted(), maps: true })}
+    ${mapRowHTML({ label: null, draw: false, tool: liveTool(), traffic: movementRestricted(), maps: adaptiveAreasOn() || null })}
   </div>`;
 }
 
@@ -106,7 +108,8 @@ function paint(content) {
       draw: _live ? _live.target === ctx.label : _reshape === ctx.label,
       tool: liveTool(),
       traffic: movementRestricted(),
-      maps: true,
+      // ⚠ `null` is how mapRowHTML is told not to draw the button at all.
+      maps: adaptiveAreasOn() || null,
       move: moveModeOn(),
       indoor: _brush,
       remove: true,
@@ -260,7 +263,9 @@ async function onPanelClick(ev) {
     return;
   }
 
-  if (hit.kind === "maps") { openMapsDialog(canvas?.scene); return; }
+  // ⚠ GUARDED AT THE PRESS TOO, not only at the draw: a panel rendered before the switch was
+  //   turned off still has the button in its DOM, and a stale click must not open a WIP dialog.
+  if (hit.kind === "maps") { if (adaptiveAreasOn()) openMapsDialog(canvas?.scene); return; }
 
   if (hit.kind === "indoor") {
     // ⚠ The press ARMS, it does not change this room. Every room is set the same way, by

@@ -22,6 +22,15 @@ Newest first. A version heading is dated on the day it was released; an unreleas
   All five are here now, with their tests. Nothing about how Atlas behaves changes: they were
   only ever missing from the box.
 
+### Added
+
+- **Adaptive area maps, off by default and marked work in progress.** A scene can carry a second
+  picture, so an indoor room shows its interior once sight reaches it and the roofed view
+  everywhere else. It works, but setting it up is fiddly, so the Maps button that configures it is
+  not drawn at all until you turn on **Adaptive area maps (work in progress)** in the module
+  settings. Turning it back off hides the door, not the feature: a scene you have already given an
+  interior map keeps showing it.
+
 ### Changed
 
 - **The room card says what the Indoor and Outdoor brushes actually do.** The empty half of the

@@ -76,6 +76,19 @@ function hex(key, fallback) {
 export function movementRestricted() { return raw("restrictMovement") === true; }
 
 /**
+ * ADAPTIVE AREAS ARE WORK IN PROGRESS, and nothing offers them until somebody asks.
+ *
+ * ⚠⚠ THIS HIDES THE WAY IN, NOT THE FEATURE (user, 2026-09-27: "the adative areas is still
+ *   to convuluted to force people to try and use it. its code can go in but the buttons to turn
+ *   it on can be hidden or turn off or marked WIP for now"). A scene that already HAS an interior
+ *   map keeps showing it: turning the switch off is not a way to undo work somebody did, it is a
+ *   way to stop the module recommending an unfinished idea to people who never asked for it.
+ * ⚠ Strict true, the same shape `movementRestricted` uses, so a setting never touched, or read
+ *   before init, is OFF.
+ */
+export function adaptiveAreasOn() { return raw("adaptiveAreas") === true; }
+
+/**
  * Turn the traffic rule on or off from a surface other than the settings menu.
  *
  * ⚠ GM ONLY, and a WORLD setting: this is one switch for the whole table, not a per-client
@@ -152,6 +165,18 @@ export function registerSettings({ onRebuild, onRefresh, onOverlay, onTraffic } 
     // ⚠ The panel draws this switch too, so it has to hear about the settings menu, and about
     //   the other GM. A surface that shows a world rule and does not watch it goes stale silently.
     onChange: () => onTraffic?.()
+  });
+
+  // ⚠ THE ONLY DOOR TO AN UNFINISHED FEATURE, off by default. See `adaptiveAreasOn` above for
+  //   why this hides the way in rather than the behaviour.
+  game.settings.register(MODULE_ID, "adaptiveAreas", {
+    name: "Adaptive area maps (work in progress)",
+    hint: "UNFINISHED. Lets a scene carry a second picture, so an indoor room shows its interior once sight reaches it and the roofed view everywhere else. It works, but setting it up is fiddly and it is not ready to be recommended, so the Maps button that configures it is hidden until you turn this on. A scene you have already given an interior map keeps showing it either way.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: false,
+    onChange: () => onRefresh?.()
   });
 
   game.settings.register(MODULE_ID, "labelOpacity", {

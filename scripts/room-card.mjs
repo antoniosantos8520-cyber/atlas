@@ -148,7 +148,7 @@ export function mapRowHTML({ label = null, connect = null, draw = null, tool = n
   //   the pictures are the first thing you set and the last thing you think about.
   const lay = maps === null ? "" : `
       <button type="button" class="atlas-mc-mb" data-atlas-maps
-        title="${esc("The scene's maps: the background everyone starts from, and the interior an indoor room shows when sight reaches it. Add one with the file picker.")}">
+        title="${esc("WORK IN PROGRESS. The scene's maps: the background everyone starts from, and the interior an indoor room shows when sight reaches it. Add one with the file picker. This is unfinished and fiddly to set up; turn it off again in the module settings.")}">
         <i class="fa-solid fa-layer-group"></i><span>Maps</span>
       </button>`;
 

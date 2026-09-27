@@ -764,3 +764,28 @@ test("a row asked for nothing is nothing, not an empty box", () => {
   assert.equal(mapRowHTML({ label: "A" }), "");
   assert.ok(!mapRowHTML({ label: null, draw: false }).includes("atlas-mc-traffic"));
 });
+
+// ---------------------------------------------------------------------------
+// adaptive areas: the way in is hidden until somebody asks for it
+// ---------------------------------------------------------------------------
+
+test("⚠⚠ the Maps button is not drawn at all unless adaptive areas are turned on", () => {
+  // The user, 2026-09-27: "the adative areas is still to convuluted to force people to try and
+  // use it. its code can go in but the buttons to turn it on can be hidden or turn off or marked
+  // WIP for now." `maps: null` is how mapRowHTML is told there is no button, and the panel passes
+  // `adaptiveAreasOn() || null` so an untouched world never meets an unfinished feature.
+  const off = mapRowHTML({ connect: true, draw: false, traffic: false, maps: null });
+  assert.doesNotMatch(off, /data-atlas-maps/, "no door in while the switch is off");
+  assert.match(off, /data-atlas-draw="square"/, "and the finished controls are untouched");
+  assert.match(off, /data-atlas-traffic/, "including the ones beside it in the row");
+
+  const on = mapRowHTML({ connect: true, draw: false, traffic: false, maps: true });
+  assert.match(on, /data-atlas-maps/, "the button is there once it is asked for");
+  assert.match(on, /WORK IN PROGRESS/, "⚠ and it says so, because it is");
+});
+
+test("⚠ a row with nothing else on it still draws nothing when maps is the only null", () => {
+  // The early return is `every one of them is null`, so hiding maps alone must not blank the row.
+  assert.equal(mapRowHTML({ connect: null, draw: null, traffic: null, maps: null }), "");
+  assert.notEqual(mapRowHTML({ connect: null, draw: null, traffic: false, maps: null }), "");
+});
