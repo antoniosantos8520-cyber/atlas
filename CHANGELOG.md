@@ -11,7 +11,7 @@ Newest first. A version heading is dated on the day it was released; an unreleas
 
 ---
 
-## Unreleased
+## 1.1.0 (2026-12-02)
 
 ### Fixed
 
@@ -46,6 +46,10 @@ Newest first. A version heading is dated on the day it was released; an unreleas
   everyone saw everything, which looked like the module doing nothing; the README warned about it
   twice. Only new rooms start this way: every room already traced stores its switches, so maps
   drawn before this keep exactly the sight they had.
+
+- **The User's Manual says the same.** Step 4 of "Your first map", the box and the "Which switch do I
+  want?" table in section 6, and "Everyone can see everyone" in section 14 now describe Through
+  starting off. The rest of the manual is unchanged.
 
 - **The room card says what the Indoor and Outdoor brushes actually do.** The empty half of the
   Room row now carries the instruction: "Press one, then left click areas" while nothing is armed,
