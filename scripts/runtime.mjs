@@ -91,7 +91,8 @@ function localVisibleAreas() {
 const PATCHED = Symbol.for("atlas.isVisible");
 
 function installVisibilityOverride() {
-  const proto = (globalThis.Token ?? foundry.canvas?.placeables?.Token)?.prototype;
+  // The namespaced class FIRST: merely reading the old global logs v13+'s deprecation warning.
+  const proto = (foundry.canvas?.placeables?.Token ?? globalThis.Token)?.prototype;
   if (!proto) { console.warn("Atlas | Token prototype not found — visibility override skipped"); return; }
   // Ask the CLASS ITSELF first. Token defines its own isVisible, the real one that
   // tests the sight polygons; PlaceableObject defines one too, and that one returns

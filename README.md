@@ -42,7 +42,7 @@ Set each room's **In / Out / Through**:
 
 For one token to see another, the viewer's room must allow Out, the target's room must allow In, and every room the route passes through must allow Through. Anyone in your own room is always visible.
 
-> **Sight has no distance limit**: it walks the connections until something stops it. Every new room starts with all three switches **on**, so the moment you wire a map into one connected graph, everything sees everything. That is waiting for you to turn **Through** off on the corridors and walls. Do it as you connect.
+> **A new room starts with In and Out on and Through off**: a token sees its own room and the rooms joined to it, and no further. Sight has no distance limit of its own, so turn **Through** on for the rooms that should be seen across (an open yard, a long hall, a courtyard) and sight walks on through them. Rooms drawn before this change keep the switches they were drawn with.
 
 - **Doorways** put a sight block on **one** connection: sight cannot cross it in either direction, while the two rooms stay connected and tokens walk through freely. It is your setting, never a door players operate. Like **Connect**, the doorway tool stays live so a run of doors goes in one after another.
 - **Blackout** takes a room off the players' map entirely: no outline, no label, no connection lines running to it, nothing inside it seen, and no way in. You still see all of it, the room drawn in black. For the secret room and the sealed vault.

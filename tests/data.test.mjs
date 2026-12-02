@@ -23,7 +23,8 @@ const fixture = () => {
 test("emptyAreaData + defaultAreaRecord shapes", () => {
   assert.deepEqual(emptyAreaData(), { areas: {}, connections: [] });
   const r = defaultAreaRecord("A", [1, 2, 3, 4, 5, 6], "Throne Room");
-  assert.deepEqual(r, { label: "A", name: "Throne Room", shape: [1, 2, 3, 4, 5, 6], losIn: true, losOut: true, losThrough: true });
+  // a new room starts with Through OFF (sight stops at the rooms joined to it); In and Out on
+  assert.deepEqual(r, { label: "A", name: "Throne Room", shape: [1, 2, 3, 4, 5, 6], losIn: true, losOut: true, losThrough: false });
   assert.equal(defaultAreaRecord("B").name, "");   // name defaults to empty
 });
 
@@ -186,11 +187,12 @@ test("removeEffect: one by id, or ALL with no id (arrays are setFlag-merge-safe)
 
 test("layEffect: one pass — stacks the effect AND applies the def's LOS-writes (Web seals In/Out, Through untouched)", () => {
   let d = fixture();
+  const through = d.areas.B.losThrough;                 // whatever the GM had it at
   d = layEffect(d, "B", "web", FX);                     // a bare id string works
   assert.deepEqual(d.areas.B.effects, [{ id: "web" }]);
   assert.equal(d.areas.B.losIn, false);
   assert.equal(d.areas.B.losOut, false);
-  assert.equal(d.areas.B.losThrough, true);             // Through untouched — sight may still cross
+  assert.equal(d.areas.B.losThrough, through);          // Through untouched — Web seals In and Out only
 });
 
 test("layEffect: fire/smoke never touch LOS; effect state rides along; junk is a no-op", () => {

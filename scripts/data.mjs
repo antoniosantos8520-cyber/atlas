@@ -42,8 +42,15 @@ export function emptyAreaData() {
   return { areas: {}, connections: [] };
 }
 
+// A NEW room starts with Through OFF: you see into your own room and the rooms joined to it, and
+// sight goes no further until the GM opens a room to be seen across. With all three on (the old
+// default), wiring a map into one connected graph showed everyone everything, which looked like the
+// module doing nothing; the README warned about it twice, which is how a trap tells you it is one.
+// ⚠ ONLY new rooms. Every room ever traced stores its three switches explicitly, so maps already
+//   drawn keep exactly the sight they had. Never change the "absent means true" reading in los.mjs
+//   to get this: that WOULD change them.
 export function defaultAreaRecord(label, shape = [], name = "") {
-  return { label, name, shape: [...shape], losIn: true, losOut: true, losThrough: true };
+  return { label, name, shape: [...shape], losIn: true, losOut: true, losThrough: false };
 }
 
 // set a room's display name (the player-facing tag; the letter stays the internal handle)

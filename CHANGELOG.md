@@ -15,6 +15,13 @@ Newest first. A version heading is dated on the day it was released; an unreleas
 
 ### Fixed
 
+- **Loading a world no longer logs a deprecation warning about the global `Token`.** Atlas looked
+  for the Token class under its old global name first, and in Foundry v13 and later merely reading
+  that name logs "You are accessing the global "Token" which is now namespaced under
+  foundry.canvas.placeables.Token" (the global goes in v15). It now asks for the namespaced class
+  first, and keeps the old name only as the fallback. It is the same class either way, so nothing
+  about how Atlas behaves changes.
+
 - **A fresh clone of this repo could not load the module.** `scripts/atlas.mjs` imports
   `viewpoint.mjs`, `cover.mjs`, `peek.mjs`, `view-banner.mjs` and `maps-dialog.mjs`, and five
   other files import them in turn, but not one of those was ever added to git. A missing ES
@@ -32,6 +39,13 @@ Newest first. A version heading is dated on the day it was released; an unreleas
   interior map keeps showing it.
 
 ### Changed
+
+- **A new room starts with Through off.** A token now sees its own room and the rooms joined to it,
+  and no further, until the GM turns Through on for the rooms meant to be seen across. Every room
+  used to start with all three switches on, so the moment a map was wired into one connected graph
+  everyone saw everything, which looked like the module doing nothing; the README warned about it
+  twice. Only new rooms start this way: every room already traced stores its switches, so maps
+  drawn before this keep exactly the sight they had.
 
 - **The room card says what the Indoor and Outdoor brushes actually do.** The empty half of the
   Room row now carries the instruction: "Press one, then left click areas" while nothing is armed,

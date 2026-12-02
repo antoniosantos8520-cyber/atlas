@@ -237,3 +237,13 @@ test("sight stops at a doorway while distance does not", () => {
   assert.equal(distance(LINE, "B", "C"), 1, "but it is still one hop away");
   assert.equal(distance(LINE, "A", "D"), 3, "and the route is still three");
 });
+
+// ---------- a NEW map's sight (data.mjs defaultAreaRecord: Through starts OFF) ----------
+test("a freshly traced, fully connected map: each room sees itself and the rooms joined to it, no further", async () => {
+  const { defaultAreaRecord } = await import("../scripts/data.mjs");
+  const areas = Object.fromEntries(["A", "B", "C", "D"].map((l) => [l, defaultAreaRecord(l)]));
+  assert.equal(hasLOS(LINE, "A", "A", areas), true);    // your own room
+  assert.equal(hasLOS(LINE, "A", "B", areas), true);    // a room joined to it
+  assert.equal(hasLOS(LINE, "A", "C", areas), false);   // past B: B is not open to be seen across
+  assert.equal(hasLOS(LINE, "A", "C", { ...areas, B: { ...areas.B, losThrough: true } }), true);   // the GM opens B
+});
